@@ -69,3 +69,5 @@ target_compile_options(autoclicker_tests PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME autoclicker_tests COMMAND autoclicker_tests)
 
 install(TARGETS op-autoclicker RUNTIME DESTINATION bin)
+install(FILES op-autoclicker.desktop DESTINATION share/applications)
+install(FILES assets/op-autoclicker.svg DESTINATION share/icons/hicolor/scalable/apps)

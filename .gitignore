@@ -1,4 +1,7 @@
 build/
+AppDir/
+*.AppImage
+SHA256SUMS.txt
 cmake-build-*/
 CMakeFiles/
 CMakeCache.txt

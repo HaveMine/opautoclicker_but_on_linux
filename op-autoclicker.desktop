@@ -3,6 +3,7 @@ Type=Application
 Name=OP Auto Clicker
 Comment=Native OP Auto Clicker for Linux (Wayland & X11)
 Exec=op-autoclicker
+Icon=op-autoclicker
 Terminal=false
 Categories=Utility;
 Keywords=autoclicker;clicker;mouse;macro;

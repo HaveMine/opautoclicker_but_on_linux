@@ -22,7 +22,18 @@ I didn't want to use XClicker because I don't trust them, so I built my own from
 - **Global Hotkeys**:
   - Monitors `/dev/input/event*` (`evdev`) for global hotkeys on both Wayland and X11, with X11 `XGrabKey` fallback and CLI IPC flags (`--toggle`, `--start`, `--stop`) for compositor keybinds.
 
-## Dependencies
+## Download (AppImage — Universal Linux)
+
+Download `OP-Auto-Clicker-x86_64.AppImage` from the [Releases](https://github.com/HaveMine/opautoclicker_but_on_linux/releases) page, then run:
+
+```bash
+chmod +x OP-Auto-Clicker-x86_64.AppImage
+./OP-Auto-Clicker-x86_64.AppImage
+```
+
+Works out of the box on Ubuntu 22.04+, Debian 12+, Fedora, Arch Linux, Mint, and other x86_64 distros (Qt6 + Wayland/X11 bundled).
+
+## Dependencies (Build from Source)
 
 - C++20 compiler (`g++` or `clang++`)
 - `cmake`, `ninja` (or `make`)

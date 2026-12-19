@@ -589,7 +589,8 @@ void MainWindow::updateHotkeyLabels() {
         if (hotkeyManager_ && hotkeyManager_->isGlobalActive()) {
             windowShortcut_->setEnabled(false);
         } else {
-            windowShortcut_->setKey(QKeySequence(hotkey_.qtKey | hotkey_.modifiers.toInt()));
+            windowShortcut_->setKey(QKeySequence(
+                QKeyCombination(hotkey_.modifiers, static_cast<Qt::Key>(hotkey_.qtKey))));
             windowShortcut_->setEnabled(true);
         }
     }
