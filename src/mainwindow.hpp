@@ -5,16 +5,19 @@
 #include "location_picker.hpp"
 #include "types.hpp"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QGroupBox>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QShortcut>
 #include <QSpinBox>
+#include <QSystemTrayIcon>
 
 #include <memory>
 
@@ -33,14 +36,18 @@ public slots:
     void startClicking();
     void stopClicking();
     void toggleClicking();
+    void minimizeWindow();
+    void restoreWindow();
     void handleIpcCommand(const QString &command);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
 
 private:
     void buildUi();
     void createAppIcon();
+    void setupTrayIcon();
     void loadSettings();
     void saveSettings();
 
@@ -53,6 +60,7 @@ private:
     void updateRateLabel();
     void updateRunningStateUi(bool running);
     void updateStatusBanner();
+    void updateTrayState();
     void setConfigControlsEnabled(bool enabled);
 
     void openHotkeyDialog();
@@ -69,7 +77,19 @@ private:
     BackendPreference backendPref_ = BackendPreference::Auto;
     HotkeyBinding hotkey_;
     bool alwaysOnTop_ = false;
+    bool minimizedToHyprlandSpecial_ = false;
     HelpDialog *helpDialog_ = nullptr;
+
+    QSystemTrayIcon *trayIcon_ = nullptr;
+    QMenu *trayMenu_ = nullptr;
+    QAction *trayShowHideAction_ = nullptr;
+    QAction *trayToggleClickAction_ = nullptr;
+
+    QWidget *titleBar_ = nullptr;
+    QLabel *titleLabel_ = nullptr;
+    QPushButton *pinBtn_ = nullptr;
+    QPushButton *minimizeBtn_ = nullptr;
+    QPushButton *closeBtn_ = nullptr;
 
     QGroupBox *intervalGroup_ = nullptr;
     QSpinBox *hoursSpin_ = nullptr;

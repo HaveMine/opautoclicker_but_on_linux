@@ -25,6 +25,7 @@ std::unique_ptr<IInputBackend> createInputBackend(BackendPreference pref);
 BackendDiagnostics probeEnvironmentDiagnostics();
 
 bool moveCursorHyprlandIpc(int x, int y);
+bool dispatchHyprlandIpc(const QString &dispatchArgs);
 bool isHyprlandIpcAvailable();
 QString findYdotoolSocket();
 

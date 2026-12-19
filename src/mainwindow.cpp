@@ -11,11 +11,13 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QSettings>
 #include <QStatusBar>
 #include <QVBoxLayout>
+#include <QWindow>
 
 namespace autoclicker {
 
@@ -25,6 +27,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     createAppIcon();
     buildUi();
+    setupTrayIcon();
 
     engine_ = new ClickEngine(nullptr, this);
     hotkeyManager_ = new GlobalHotkeyManager(this);
@@ -92,10 +95,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     updateRateLabel();
     updateRunningStateUi(false);
     updateStatusBanner();
+    updateTrayState();
 
     setMinimumWidth(476);
     adjustSize();
-    setFixedHeight(sizeHint().height());
+    setFixedSize(sizeHint());
     startBtn_->setFocus();
 }
 
@@ -138,8 +142,67 @@ void MainWindow::buildUi() {
     setCentralWidget(central);
 
     auto *mainLayout = new QVBoxLayout(central);
-    mainLayout->setContentsMargins(12, 10, 12, 8);
-    mainLayout->setSpacing(9);
+    mainLayout->setContentsMargins(12, 8, 12, 8);
+    mainLayout->setSpacing(8);
+
+    titleBar_ = new QWidget(central);
+    titleBar_->setCursor(Qt::OpenHandCursor);
+    auto *titleLayout = new QHBoxLayout(titleBar_);
+    titleLayout->setContentsMargins(2, 0, 0, 2);
+    titleLayout->setSpacing(6);
+
+    auto *gripLabel = new QLabel(QStringLiteral("⋮⋮"), titleBar_);
+    gripLabel->setStyleSheet(QStringLiteral("color: palette(mid); font-weight: bold;"));
+    gripLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+    titleLabel_ = new QLabel(QStringLiteral("OP Auto Clicker"), titleBar_);
+    QFont titleFont = font();
+    titleFont.setBold(true);
+    titleLabel_->setFont(titleFont);
+    titleLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+    auto *dragHintLabel = new QLabel(QStringLiteral("(drag to move)"), titleBar_);
+    QFont hintFont = font();
+    hintFont.setPointSize(std::max(8, hintFont.pointSize() - 2));
+    dragHintLabel->setFont(hintFont);
+    dragHintLabel->setStyleSheet(QStringLiteral("color: palette(mid);"));
+    dragHintLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+    auto makeBarBtn = [this](const QString &text, const QString &tip, int width) {
+        auto *btn = new QPushButton(text, titleBar_);
+        btn->setFixedSize(width, 24);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setToolTip(tip);
+        return btn;
+    };
+
+    pinBtn_ = makeBarBtn(QStringLiteral("Pin"), QStringLiteral("Keep window always on top"), 40);
+    pinBtn_->setCheckable(true);
+
+    minimizeBtn_ = makeBarBtn(QStringLiteral("—"), QStringLiteral("Minimize (Tray / Hyprland special workspace)"), 28);
+    closeBtn_ = makeBarBtn(QStringLiteral("×"), QStringLiteral("Close"), 28);
+    closeBtn_->setStyleSheet(QStringLiteral(
+        "QPushButton:hover { background-color: #dc2626; color: white; border-radius: 3px; }"));
+
+    titleLayout->addWidget(gripLabel);
+    titleLayout->addWidget(titleLabel_);
+    titleLayout->addWidget(dragHintLabel);
+    titleLayout->addStretch();
+    titleLayout->addWidget(pinBtn_);
+    titleLayout->addWidget(minimizeBtn_);
+    titleLayout->addWidget(closeBtn_);
+
+    mainLayout->addWidget(titleBar_);
+
+    connect(pinBtn_, &QPushButton::toggled, this, [this](bool checked) {
+        if (alwaysOnTop_ != checked) {
+            applyAlwaysOnTop(checked);
+            saveSettings();
+        }
+    });
+    connect(minimizeBtn_, &QPushButton::clicked, this, &MainWindow::minimizeWindow);
+    connect(closeBtn_, &QPushButton::clicked, this, &QWidget::close);
 
     intervalGroup_ = new QGroupBox(QStringLiteral("Click interval"), central);
     auto *intervalVBox = new QVBoxLayout(intervalGroup_);
@@ -463,8 +526,53 @@ void MainWindow::applyBackend(BackendPreference pref) {
     }
 }
 
+void MainWindow::setupTrayIcon() {
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        return;
+    }
+
+    trayMenu_ = new QMenu(this);
+    trayShowHideAction_ = trayMenu_->addAction(QStringLiteral("Hide Window"));
+    trayToggleClickAction_ = trayMenu_->addAction(QStringLiteral("Start (F6)"));
+    trayMenu_->addSeparator();
+    QAction *quitAction = trayMenu_->addAction(QStringLiteral("Quit"));
+
+    connect(trayShowHideAction_, &QAction::triggered, this, [this]() {
+        if (isVisible() && !isMinimized() && !minimizedToHyprlandSpecial_) {
+            minimizeWindow();
+        } else {
+            restoreWindow();
+        }
+    });
+    connect(trayToggleClickAction_, &QAction::triggered, this, &MainWindow::toggleClicking);
+    connect(quitAction, &QAction::triggered, this, &QWidget::close);
+
+    trayIcon_ = new QSystemTrayIcon(windowIcon(), this);
+    trayIcon_->setContextMenu(trayMenu_);
+    trayIcon_->setToolTip(QStringLiteral("OP Auto Clicker"));
+    connect(trayIcon_, &QSystemTrayIcon::activated, this,
+            [this](QSystemTrayIcon::ActivationReason reason) {
+                if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+                    if (isVisible() && !isMinimized() && !minimizedToHyprlandSpecial_) {
+                        minimizeWindow();
+                    } else {
+                        restoreWindow();
+                    }
+                }
+            });
+    trayIcon_->show();
+}
+
 void MainWindow::applyAlwaysOnTop(bool enabled) {
     alwaysOnTop_ = enabled;
+    if (pinBtn_) {
+        pinBtn_->blockSignals(true);
+        pinBtn_->setChecked(enabled);
+        pinBtn_->setStyleSheet(enabled
+            ? QStringLiteral("QPushButton { background-color: #2563eb; color: white; border-radius: 3px; }")
+            : QString());
+        pinBtn_->blockSignals(false);
+    }
     const bool wasVisible = isVisible();
     setWindowFlag(Qt::WindowStaysOnTopHint, enabled);
     if (wasVisible) {
@@ -478,7 +586,6 @@ void MainWindow::updateHotkeyLabels() {
     stopBtn_->setText(QStringLiteral("Stop (%1)").arg(keyStr));
 
     if (windowShortcut_) {
-
         if (hotkeyManager_ && hotkeyManager_->isGlobalActive()) {
             windowShortcut_->setEnabled(false);
         } else {
@@ -486,6 +593,7 @@ void MainWindow::updateHotkeyLabels() {
             windowShortcut_->setEnabled(true);
         }
     }
+    updateTrayState();
 }
 
 void MainWindow::updateRateLabel() {
@@ -520,6 +628,7 @@ void MainWindow::updateRunningStateUi(bool running) {
 
     if (running) {
         setWindowTitle(QStringLiteral("OP Auto Clicker [Running]"));
+        if (titleLabel_) titleLabel_->setText(QStringLiteral("OP Auto Clicker [Running]"));
         stopBtn_->setStyleSheet(QStringLiteral(
             "QPushButton { background-color: #dc2626; color: white; border-radius: 4px; }"
             "QPushButton:hover { background-color: #b91c1c; }"));
@@ -528,12 +637,32 @@ void MainWindow::updateRunningStateUi(bool running) {
         statusText_->setText(QStringLiteral("Clicking...  (Press %1 to stop)").arg(hotkey_.displayString()));
     } else {
         setWindowTitle(QStringLiteral("OP Auto Clicker"));
+        if (titleLabel_) titleLabel_->setText(QStringLiteral("OP Auto Clicker"));
         stopBtn_->setStyleSheet(QString());
         startBtn_->setStyleSheet(QStringLiteral(
             "QPushButton { background-color: #2563eb; color: white; border-radius: 4px; }"
             "QPushButton:hover { background-color: #1d4ed8; }"));
         updateStatusBanner();
     }
+    updateTrayState();
+}
+
+void MainWindow::updateTrayState() {
+    if (!trayIcon_) return;
+    const bool running = engine_ && engine_->isRunning();
+    const bool shown = isVisible() && !isMinimized() && !minimizedToHyprlandSpecial_;
+    const QString keyStr = hotkey_.displayString();
+    if (trayShowHideAction_) {
+        trayShowHideAction_->setText(shown ? QStringLiteral("Hide Window") : QStringLiteral("Show Window"));
+    }
+    if (trayToggleClickAction_) {
+        trayToggleClickAction_->setText(running
+            ? QStringLiteral("Stop (%1)").arg(keyStr)
+            : QStringLiteral("Start (%1)").arg(keyStr));
+    }
+    trayIcon_->setToolTip(running
+        ? QStringLiteral("OP Auto Clicker — Running (%1 to stop)").arg(keyStr)
+        : QStringLiteral("OP Auto Clicker — Ready (%1 to start)").arg(keyStr));
 }
 
 void MainWindow::updateStatusBanner() {
@@ -586,6 +715,33 @@ void MainWindow::toggleClicking() {
     }
 }
 
+void MainWindow::minimizeWindow() {
+    if (trayIcon_ && trayIcon_->isVisible()) {
+        hide();
+        updateTrayState();
+        return;
+    }
+    if (isHyprlandIpcAvailable()) {
+        if (dispatchHyprlandIpc(QStringLiteral("movetoworkspacesilent special:minimized"))) {
+            minimizedToHyprlandSpecial_ = true;
+            updateTrayState();
+            return;
+        }
+    }
+    showMinimized();
+}
+
+void MainWindow::restoreWindow() {
+    if (minimizedToHyprlandSpecial_ && isHyprlandIpcAvailable()) {
+        dispatchHyprlandIpc(QStringLiteral("movetoworkspace +0,title:^OP Auto Clicker"));
+        minimizedToHyprlandSpecial_ = false;
+    }
+    showNormal();
+    raise();
+    activateWindow();
+    updateTrayState();
+}
+
 void MainWindow::handleIpcCommand(const QString &command) {
     const QString cmd = command.trimmed().toLower();
     if (cmd == QStringLiteral("toggle")) {
@@ -595,9 +751,7 @@ void MainWindow::handleIpcCommand(const QString &command) {
     } else if (cmd == QStringLiteral("stop")) {
         stopClicking();
     } else if (cmd == QStringLiteral("raise")) {
-        showNormal();
-        raise();
-        activateWindow();
+        restoreWindow();
     }
 }
 
@@ -651,9 +805,23 @@ void MainWindow::startPickLocation() {
     locationPicker_->startPicking();
 }
 
+void MainWindow::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) {
+        if (QWindow *wh = windowHandle()) {
+            wh->startSystemMove();
+            event->accept();
+            return;
+        }
+    }
+    QMainWindow::mousePressEvent(event);
+}
+
 void MainWindow::closeEvent(QCloseEvent *event) {
     saveSettings();
     stopClicking();
+    if (trayIcon_) {
+        trayIcon_->hide();
+    }
     QMainWindow::closeEvent(event);
 }
 

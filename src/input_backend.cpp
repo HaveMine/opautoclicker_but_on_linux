@@ -484,21 +484,26 @@ bool isHyprlandIpcAvailable() {
     return !hyprlandSocketPath().isEmpty();
 }
 
-bool moveCursorHyprlandIpc(int x, int y) {
-    const std::string cmd = "dispatch movecursor " + std::to_string(x) + " " + std::to_string(y);
+bool dispatchHyprlandIpc(const QString &dispatchArgs) {
+    const std::string cmd = "dispatch " + dispatchArgs.toStdString();
     if (sendHyprlandCommand(cmd)) {
         return true;
     }
     if (!qgetenv("HYPRLAND_INSTANCE_SIGNATURE").isEmpty()) {
         const QString hyprctl = QStandardPaths::findExecutable(QStringLiteral("hyprctl"));
         if (!hyprctl.isEmpty()) {
+            QStringList args = {QStringLiteral("dispatch")};
+            args.append(dispatchArgs.split(QLatin1Char(' '), Qt::SkipEmptyParts));
             QProcess proc;
-            proc.start(hyprctl, {QStringLiteral("dispatch"), QStringLiteral("movecursor"),
-                                 QString::number(x), QString::number(y)});
+            proc.start(hyprctl, args);
             return proc.waitForFinished(300) && proc.exitCode() == 0;
         }
     }
     return false;
+}
+
+bool moveCursorHyprlandIpc(int x, int y) {
+    return dispatchHyprlandIpc(QStringLiteral("movecursor %1 %2").arg(x).arg(y));
 }
 
 QString findYdotoolSocket() {
